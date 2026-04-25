@@ -107,10 +107,10 @@ Dashboard --> Laravel API --> N8N --> Facebook
 |                                                             |
 |  +----------+    :80/:443    +-------------------------+   |
 |  |  Nginx   |<------------->|   Laravel Application   |   |
-|  |  Proxy   |                |   yourdomain.com        |   |
+|  |  Proxy   |                |   your-laravel-domain   |   |
 |  +----+-----+                |                         |   |
 |       |                      |  +-----------------+    |   |
-|       | /n8n/*               |  | MySQL Database  |    |   |
+|       | n8n.diagnify-ai.com  |  | MySQL Database  |    |   |
 |       |                      |  +-----------------+    |   |
 |  +----v-----+                |  +-----------------+    |   |
 |  |   N8N    |                |  | Redis Cache     |    |   |
@@ -158,7 +158,7 @@ APP_NAME="Social Manager"
 APP_ENV=production
 APP_KEY=                          # Run: php artisan key:generate
 APP_DEBUG=false
-APP_URL=https://yourdomain.com    # Your actual domain with HTTPS
+APP_URL=https://your-laravel-domain.com    # Your Laravel dashboard domain with HTTPS
 
 # DATABASE
 DB_CONNECTION=mysql
@@ -180,23 +180,23 @@ BROADCAST_DRIVER=reverb
 REVERB_APP_ID=your_reverb_app_id
 REVERB_APP_KEY=your_reverb_app_key
 REVERB_APP_SECRET=your_reverb_app_secret
-REVERB_HOST=yourdomain.com
+REVERB_HOST=your-laravel-domain.com
 REVERB_PORT=8080
 REVERB_SCHEME=https
 
 # N8N COMMUNICATION
-N8N_BASE_URL=http://127.0.0.1:5678              # Internal N8N URL
+N8N_BASE_URL=https://n8n.diagnify-ai.com        # Public published N8N webhook domain
 N8N_WEBHOOK_SECRET=RANDOM_STRING_32_CHARS       # Laravel sends this to N8N to verify requests
 N8N_API_KEY=                                     # N8N API key (generate in N8N settings)
 
 # N8N WEBHOOK TRIGGER PATHS
-N8N_WEBHOOK_PUBLISH_POST=http://127.0.0.1:5678/webhook/publish-post
-N8N_WEBHOOK_REPLY_COMMENT=http://127.0.0.1:5678/webhook/reply-comment
-N8N_WEBHOOK_REACT_COMMENT=http://127.0.0.1:5678/webhook/react-comment
-N8N_WEBHOOK_EDIT_POST=http://127.0.0.1:5678/webhook/edit-post
-N8N_WEBHOOK_DELETE_POST=http://127.0.0.1:5678/webhook/delete-post
-N8N_WEBHOOK_MANUAL_STATS=http://127.0.0.1:5678/webhook/manual-stats-update
-N8N_WEBHOOK_MANUAL_MENTIONS=http://127.0.0.1:5678/webhook/manual-mentions
+N8N_WEBHOOK_PUBLISH_POST=https://n8n.diagnify-ai.com/webhook/publish-post
+N8N_WEBHOOK_REPLY_COMMENT=https://n8n.diagnify-ai.com/webhook/reply-comment
+N8N_WEBHOOK_REACT_COMMENT=https://n8n.diagnify-ai.com/webhook/reply-comment
+N8N_WEBHOOK_EDIT_POST=https://n8n.diagnify-ai.com/webhook/edit-post
+N8N_WEBHOOK_DELETE_POST=https://n8n.diagnify-ai.com/webhook/edit-post
+N8N_WEBHOOK_MANUAL_STATS=https://n8n.diagnify-ai.com/webhook/manual-stats-update
+N8N_WEBHOOK_MANUAL_MENTIONS=https://n8n.diagnify-ai.com/webhook/manual-mentions
 
 # SECURITY
 N8N_INTERNAL_TOKEN=RANDOM_STRING_64_CHARS       # N8N sends this to Laravel to verify it's N8N
@@ -250,8 +250,8 @@ LARAVEL_N8N_TOKEN=             # Same as N8N_INTERNAL_TOKEN in Laravel
 
 **Step 5: Register Webhook**
 - App Dashboard -> Webhooks -> New Subscription -> Page
-- Callback URL: `https://yourdomain.com/n8n/webhook/fb-verify`
-  (Nginx proxies `/n8n/*` to N8N port 5678)
+- Callback URL: `https://n8n.diagnify-ai.com/webhook/fb-verify`
+  (Use the published N8N webhook URL, not a Laravel `/n8n/*` path proxy)
 - Verify Token: same as `FB_WEBHOOK_VERIFY_TOKEN` env var
 - Subscribe to fields: `feed`, `mention`
 
@@ -275,16 +275,21 @@ docker run -d \
   n8nio/n8n
 ```
 
-### Nginx config to proxy N8N:
+### Nginx config for a dedicated N8N subdomain:
 ```nginx
-location /n8n/ {
-    proxy_pass http://127.0.0.1:5678/;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection 'upgrade';
-    proxy_set_header Host $host;
-    proxy_set_header X-Real-IP $remote_addr;
-    proxy_cache_bypass $http_upgrade;
+server {
+    listen 443 ssl http2;
+    server_name n8n.diagnify-ai.com;
+
+    location / {
+        proxy_pass http://127.0.0.1:5678;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection 'upgrade';
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_cache_bypass $http_upgrade;
+    }
 }
 ```
 
@@ -292,7 +297,7 @@ location /n8n/ {
 - Laravel Internal API: Header Auth -> `X-N8N-Token` -> `{LARAVEL_N8N_TOKEN value}`
 
 ### Importing Workflows:
-1. Open N8N at `https://yourdomain.com/n8n`
+1. Open N8N at `https://n8n.diagnify-ai.com`
 2. Click "+" -> "Import from file"
 3. Import each JSON from the `/n8n/` directory
 4. After import, activate each workflow (toggle switch)
@@ -305,8 +310,8 @@ location /n8n/ {
 **File:** `n8n/workflow_01_fb_webhook.json`
 **Purpose:** Receives ALL Facebook webhook events. Verifies with FB. Routes events.
 
-**Trigger:** Facebook sends POST to `https://yourdomain.com/n8n/webhook/fb-events`
-**Verification:** Facebook sends GET to `https://yourdomain.com/n8n/webhook/fb-verify`
+**Trigger:** Facebook sends POST to `https://n8n.diagnify-ai.com/webhook/fb-events`
+**Verification:** Facebook sends GET to `https://n8n.diagnify-ai.com/webhook/fb-verify`
 
 **Nodes:**
 
@@ -596,19 +601,19 @@ GET /api/n8n/posts/active
 ### Endpoints N8N exposes FOR Laravel:
 
 ```
-POST http://127.0.0.1:5678/webhook/publish-post
+POST https://n8n.diagnify-ai.com/webhook/publish-post
   Called by: PostController@store
   Body: {local_post_id, message, post_type, media_urls?, link_url?, scheduled_time?}
 
-POST http://127.0.0.1:5678/webhook/reply-comment
+POST https://n8n.diagnify-ai.com/webhook/reply-comment
   Called by: CommentController@reply / bulkReply / react
   Body varies by action type
 
-POST http://127.0.0.1:5678/webhook/edit-post
+POST https://n8n.diagnify-ai.com/webhook/edit-post
   Called by: PostController@update or destroy
   Body: {action_id, action: "edit"|"delete", local_post_id, fb_post_id, new_message?}
 
-POST http://127.0.0.1:5678/webhook/manual-stats-update
+POST https://n8n.diagnify-ai.com/webhook/manual-stats-update
   Called by: PostController@refreshStats
   Body: {} (N8N pulls post list itself)
 ```
@@ -1229,15 +1234,15 @@ Methods:
 ### `config/n8n.php`
 ```php
 return [
-    'base_url' => env('N8N_BASE_URL'),
+    'base_url' => rtrim(env('N8N_BASE_URL', 'https://n8n.diagnify-ai.com'), '/'),
     'secret'   => env('N8N_WEBHOOK_SECRET'),
     'internal_token' => env('N8N_INTERNAL_TOKEN'),
     'webhooks' => [
-        'publish_post'  => env('N8N_WEBHOOK_PUBLISH_POST'),
-        'reply_comment' => env('N8N_WEBHOOK_REPLY_COMMENT'),
-        'edit_post'     => env('N8N_WEBHOOK_EDIT_POST'),
-        'manual_stats'  => env('N8N_WEBHOOK_MANUAL_STATS'),
-        'manual_mentions' => env('N8N_WEBHOOK_MANUAL_MENTIONS'),
+        'publish_post'    => env('N8N_WEBHOOK_PUBLISH_POST', rtrim(env('N8N_BASE_URL', 'https://n8n.diagnify-ai.com'), '/').'/webhook/publish-post'),
+        'reply_comment'   => env('N8N_WEBHOOK_REPLY_COMMENT', rtrim(env('N8N_BASE_URL', 'https://n8n.diagnify-ai.com'), '/').'/webhook/reply-comment'),
+        'edit_post'       => env('N8N_WEBHOOK_EDIT_POST', rtrim(env('N8N_BASE_URL', 'https://n8n.diagnify-ai.com'), '/').'/webhook/edit-post'),
+        'manual_stats'    => env('N8N_WEBHOOK_MANUAL_STATS', rtrim(env('N8N_BASE_URL', 'https://n8n.diagnify-ai.com'), '/').'/webhook/manual-stats-update'),
+        'manual_mentions' => env('N8N_WEBHOOK_MANUAL_MENTIONS', rtrim(env('N8N_BASE_URL', 'https://n8n.diagnify-ai.com'), '/').'/webhook/manual-mentions'),
     ],
 ];
 ```
@@ -1338,7 +1343,7 @@ public function handle(Request $request, Closure $next, string $key): Response
 
 **Infrastructure:**
 - [ ] N8N running on VPS
-- [ ] Nginx proxying /n8n/* to N8N port 5678
+- [ ] N8N public subdomain (`n8n.diagnify-ai.com`) proxying to N8N port 5678
 - [ ] SSL certificate active
 - [ ] Redis running
 - [ ] Supervisor running queue workers + Reverb
