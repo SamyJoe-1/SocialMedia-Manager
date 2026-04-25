@@ -1,0 +1,137 @@
+{
+  "name": "02 - FB Stats Tracker",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 15 }] }
+      },
+      "id": "node-schedule",
+      "name": "Every 15 Min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "manual-stats-update",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 480]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true,\"message\":\"Stats refresh triggered\"}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "node-ack-manual",
+      "name": "Ack Manual",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 480]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/posts/active",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-get-post-ids",
+      "name": "Get Active Post IDs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [680, 380]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $json;\nconst posts = Array.isArray(data) ? data : (data.data || []);\nreturn posts.map(p => ({ json: p }));"
+      },
+      "id": "node-normalize-posts",
+      "name": "Normalize Posts Array",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 380]
+    },
+    {
+      "parameters": {
+        "batchSize": 5,
+        "options": {}
+      },
+      "id": "node-batch-posts",
+      "name": "Batch Posts (5)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [1120, 380]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$json.fb_post_id}}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "fields", "value": "id,likes.summary(true),comments.summary(true),shares,reactions.summary(true)" },
+            { "name": "access_token", "value": "={{$env.FB_PAGE_ACCESS_TOKEN}}" }
+          ]
+        },
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-get-stats",
+      "name": "Get Post Stats from FB",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const fbData = $json;\nconst localPostId = $('Batch Posts (5)').item.json.local_post_id;\n\nconst likesCount = fbData.likes?.summary?.total_count || 0;\nconst commentsCount = fbData.comments?.summary?.total_count || 0;\nconst sharesCount = fbData.shares?.count || 0;\nconst reactionsCount = fbData.reactions?.summary?.total_count || 0;\n\nreturn [{\n  json: {\n    local_post_id: localPostId,\n    likes_count: likesCount,\n    comments_count: commentsCount,\n    shares_count: sharesCount,\n    reactions_count: reactionsCount\n  }\n}];"
+      },
+      "id": "node-format-stats",
+      "name": "Format Stats",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1560, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/posts/stats",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=[{{JSON.stringify($json)}}]",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-send-stats",
+      "name": "Send Stats to Laravel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1780, 300]
+    }
+  ],
+  "connections": {
+    "Every 15 Min": { "main": [[{ "node": "Get Active Post IDs", "type": "main", "index": 0 }]] },
+    "Manual Trigger": { "main": [[{ "node": "Ack Manual", "type": "main", "index": 0 }, { "node": "Get Active Post IDs", "type": "main", "index": 0 }]] },
+    "Get Active Post IDs": { "main": [[{ "node": "Normalize Posts Array", "type": "main", "index": 0 }]] },
+    "Normalize Posts Array": { "main": [[{ "node": "Batch Posts (5)", "type": "main", "index": 0 }]] },
+    "Batch Posts (5)": { "main": [[{ "node": "Get Post Stats from FB", "type": "main", "index": 0 }]] },
+    "Get Post Stats from FB": { "main": [[{ "node": "Format Stats", "type": "main", "index": 0 }]] },
+    "Format Stats": { "main": [[{ "node": "Send Stats to Laravel", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "facebook" }]
+}

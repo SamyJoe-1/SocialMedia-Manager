@@ -1,0 +1,114 @@
+{
+  "name": "06 - FB Edit & Delete Post",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST", "path": "edit-post", "responseMode": "responseNode", "options": {}
+      },
+      "id": "node-webhook-edit",
+      "name": "Receive Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "node-ack-edit",
+      "name": "Acknowledge 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 560]
+    },
+    {
+      "parameters": { "jsCode": "return [{ json: $json.body || $json }];" },
+      "id": "node-extract-edit",
+      "name": "Extract Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "rules": [
+            { "value1": "={{$json.action}}", "operation": "equal", "value2": "edit", "output": 0 },
+            { "value1": "={{$json.action}}", "operation": "equal", "value2": "delete", "output": 1 }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-switch-edit",
+      "name": "Edit or Delete",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$json.fb_post_id}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"message\": \"{{$json.new_message}}\", \"access_token\": \"{{$env.FB_PAGE_ACCESS_TOKEN}}\"}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-edit-post",
+      "name": "Edit Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 320]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$json.fb_post_id}}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "access_token", "value": "={{$env.FB_PAGE_ACCESS_TOKEN}}" }]
+        },
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-delete-post",
+      "name": "Delete Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 480]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/posts/action-result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"local_post_id\": {{$('Extract Body').item.json.local_post_id}}, \"action\": \"{{$('Extract Body').item.json.action}}\", \"success\": true}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-report-edit",
+      "name": "Report Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 400]
+    }
+  ],
+  "connections": {
+    "Receive Request": { "main": [[{ "node": "Extract Body", "type": "main", "index": 0 }, { "node": "Acknowledge 200", "type": "main", "index": 0 }]] },
+    "Extract Body": { "main": [[{ "node": "Edit or Delete", "type": "main", "index": 0 }]] },
+    "Edit or Delete": { "main": [
+      [{ "node": "Edit Post", "type": "main", "index": 0 }],
+      [{ "node": "Delete Post", "type": "main", "index": 0 }]
+    ]},
+    "Edit Post": { "main": [[{ "node": "Report Result", "type": "main", "index": 0 }]] },
+    "Delete Post": { "main": [[{ "node": "Report Result", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "facebook" }]
+}

@@ -1,0 +1,110 @@
+{
+  "name": "07 - FB Campaign Tracker",
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [{ "field": "hours", "hoursInterval": 1 }] } },
+      "id": "node-schedule-campaigns",
+      "name": "Every Hour",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$env.FB_AD_ACCOUNT_ID}}/campaigns",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "fields", "value": "id,name,status,objective,daily_budget,lifetime_budget,budget_remaining,start_time,stop_time" },
+            { "name": "access_token", "value": "={{$env.FB_PAGE_ACCESS_TOKEN}}" }
+          ]
+        },
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-get-campaigns",
+      "name": "Get Campaigns",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $json.data || [];\nreturn data.map(c => ({ json: { ...c, fb_campaign_id: c.id } }));"
+      },
+      "id": "node-normalize-campaigns",
+      "name": "Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": { "batchSize": 5, "options": {} },
+      "id": "node-batch-campaigns",
+      "name": "Batch (5)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [900, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$json.id}}/insights",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "fields", "value": "campaign_id,campaign_name,impressions,clicks,spend,reach,cpc,cpm,ctr,frequency" },
+            { "name": "date_preset", "value": "last_30d" },
+            { "name": "access_token", "value": "={{$env.FB_PAGE_ACCESS_TOKEN}}" }
+          ]
+        },
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-get-insights",
+      "name": "Get Insights",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const campaign = $('Batch (5)').item.json;\nconst insightsData = $json.data || [];\nconst insight = insightsData[0] || {};\n\nconst dailyBudget = campaign.daily_budget ? campaign.daily_budget / 100 : null;\nconst lifetimeBudget = campaign.lifetime_budget ? campaign.lifetime_budget / 100 : null;\nconst budgetRemaining = campaign.budget_remaining ? campaign.budget_remaining / 100 : null;\n\nreturn [{ json: {\n  fb_campaign_id: campaign.fb_campaign_id,\n  name: campaign.name,\n  status: campaign.status,\n  objective: campaign.objective,\n  daily_budget: dailyBudget,\n  lifetime_budget: lifetimeBudget,\n  budget_remaining: budgetRemaining,\n  start_time: campaign.start_time,\n  stop_time: campaign.stop_time,\n  insights: {\n    date_start: insight.date_start,\n    date_stop: insight.date_stop,\n    impressions: parseInt(insight.impressions || 0),\n    clicks: parseInt(insight.clicks || 0),\n    reach: parseInt(insight.reach || 0),\n    spend: parseFloat(insight.spend || 0),\n    cpc: parseFloat(insight.cpc || 0),\n    cpm: parseFloat(insight.cpm || 0),\n    ctr: parseFloat(insight.ctr || 0),\n    frequency: parseFloat(insight.frequency || 0)\n  }\n}}];"
+      },
+      "id": "node-merge-insights",
+      "name": "Merge Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/campaigns",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "=[{{JSON.stringify($json)}}]",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-send-campaigns",
+      "name": "Send to Laravel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1560, 300]
+    }
+  ],
+  "connections": {
+    "Every Hour": { "main": [[{ "node": "Get Campaigns", "type": "main", "index": 0 }]] },
+    "Get Campaigns": { "main": [[{ "node": "Normalize", "type": "main", "index": 0 }]] },
+    "Normalize": { "main": [[{ "node": "Batch (5)", "type": "main", "index": 0 }]] },
+    "Batch (5)": { "main": [[{ "node": "Get Insights", "type": "main", "index": 0 }]] },
+    "Get Insights": { "main": [[{ "node": "Merge Data", "type": "main", "index": 0 }]] },
+    "Merge Data": { "main": [[{ "node": "Send to Laravel", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "facebook" }]
+}

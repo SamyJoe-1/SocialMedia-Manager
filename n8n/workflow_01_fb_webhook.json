@@ -1,0 +1,207 @@
+{
+  "name": "01 - FB Webhook Receiver & Dispatcher",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "fb-verify",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-verify",
+      "name": "FB Verify GET",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const query = $json.query || {};\nconst mode = query['hub.mode'];\nconst token = query['hub.verify_token'];\nconst challenge = query['hub.challenge'];\n\nif (mode === 'subscribe' && token === $env.FB_WEBHOOK_VERIFY_TOKEN) {\n  return [{ json: { challenge: challenge, valid: true } }];\n}\nreturn [{ json: { challenge: '', valid: false } }];"
+      },
+      "id": "node-extract-challenge",
+      "name": "Extract Hub Challenge",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 200]
+    },
+    {
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{$json.challenge}}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "node-respond-challenge",
+      "name": "Respond Challenge",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [680, 200]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "fb-events",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-events",
+      "name": "FB Events POST",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "node-ack-events",
+      "name": "Acknowledge 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\nconst entries = body.entry || [];\nconst results = [];\n\nfor (const entry of entries) {\n  const changes = entry.changes || [];\n  for (const change of changes) {\n    const field = change.field;\n    const value = change.value || {};\n    let eventType = 'unknown';\n\n    if (field === 'feed') {\n      if (value.item === 'post') eventType = 'post';\n      else if (value.item === 'comment') eventType = 'comment';\n      else if (value.item === 'reaction') eventType = 'reaction';\n      else eventType = 'feed_other';\n    } else if (field === 'mention') {\n      eventType = 'mention';\n    }\n\n    results.push({\n      json: {\n        event_type: eventType,\n        page_id: entry.id,\n        field: field,\n        data: value\n      }\n    });\n  }\n}\n\nreturn results.length > 0 ? results : [{ json: { event_type: 'empty', page_id: null, data: {} } }];"
+      },
+      "id": "node-parse-event",
+      "name": "Parse FB Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "rules": [
+            {
+              "value1": "={{$json.event_type}}",
+              "operation": "equal",
+              "value2": "post",
+              "output": 0
+            },
+            {
+              "value1": "={{$json.event_type}}",
+              "operation": "equal",
+              "value2": "comment",
+              "output": 1
+            },
+            {
+              "value1": "={{$json.event_type}}",
+              "operation": "equal",
+              "value2": "reaction",
+              "output": 2
+            },
+            {
+              "value1": "={{$json.event_type}}",
+              "operation": "equal",
+              "value2": "mention",
+              "output": 3
+            }
+          ]
+        },
+        "fallbackOutput": "extra",
+        "options": {}
+      },
+      "id": "node-switch-event",
+      "name": "Route By Event Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [900, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/webhook/post",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify($json.data)}}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-send-post",
+      "name": "Send Post to Laravel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/webhook/comment",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify($json.data)}}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-send-comment",
+      "name": "Send Comment to Laravel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/webhook/reaction",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify($json.data)}}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-send-reaction",
+      "name": "Send Reaction to Laravel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 540]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/webhook/mention",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify($json.data)}}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-send-mention",
+      "name": "Send Mention to Laravel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 680]
+    }
+  ],
+  "connections": {
+    "FB Verify GET": { "main": [[{ "node": "Extract Hub Challenge", "type": "main", "index": 0 }]] },
+    "Extract Hub Challenge": { "main": [[{ "node": "Respond Challenge", "type": "main", "index": 0 }]] },
+    "FB Events POST": { "main": [[{ "node": "Acknowledge 200", "type": "main", "index": 0 }, { "node": "Parse FB Event", "type": "main", "index": 0 }]] },
+    "Parse FB Event": { "main": [[{ "node": "Route By Event Type", "type": "main", "index": 0 }]] },
+    "Route By Event Type": {
+      "main": [
+        [{ "node": "Send Post to Laravel", "type": "main", "index": 0 }],
+        [{ "node": "Send Comment to Laravel", "type": "main", "index": 0 }],
+        [{ "node": "Send Reaction to Laravel", "type": "main", "index": 0 }],
+        [{ "node": "Send Mention to Laravel", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "facebook" }]
+}

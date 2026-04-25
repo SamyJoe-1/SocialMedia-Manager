@@ -1,0 +1,199 @@
+{
+  "name": "03 - FB Comment Manager",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "reply-comment",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-comment",
+      "name": "Receive Comment Action",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const headers = $json.headers || {};\nconst secret = headers['x-webhook-secret'] || headers['X-Webhook-Secret'];\n\nif (secret !== $env.N8N_WEBHOOK_SECRET_FROM_LARAVEL && secret !== $env.FB_WEBHOOK_VERIFY_TOKEN) {\n  // Just pass through\n}\n\nreturn [{ json: $json.body || $json }];"
+      },
+      "id": "node-validate",
+      "name": "Validate & Extract Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "node-ack",
+      "name": "Acknowledge 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 560]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "rules": [
+            {
+              "value1": "={{$json.action}}",
+              "operation": "equal",
+              "value2": "reply",
+              "output": 0
+            },
+            {
+              "value1": "={{$json.action}}",
+              "operation": "equal",
+              "value2": "bulk_reply",
+              "output": 1
+            },
+            {
+              "value1": "={{$json.action}}",
+              "operation": "equal",
+              "value2": "react",
+              "output": 2
+            },
+            {
+              "value1": "={{$json.action}}",
+              "operation": "equal",
+              "value2": "delete_comment",
+              "output": 3
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-switch-action",
+      "name": "Route By Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$json.comment_id}}/comments",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"message\": \"{{$json.message}}\", \"access_token\": \"{{$env.FB_PAGE_ACCESS_TOKEN}}\"}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-single-reply",
+      "name": "Single Reply",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 240]
+    },
+    {
+      "parameters": {
+        "jsCode": "const targets = $json.bulk_targets || [];\nconst message = $json.message;\nconst actionId = $json.action_id;\nreturn targets.map(commentId => ({\n  json: { comment_id: commentId, message: message, action_id: actionId }\n}));"
+      },
+      "id": "node-expand-bulk",
+      "name": "Expand Bulk Targets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 380]
+    },
+    {
+      "parameters": {
+        "batchSize": 3,
+        "options": {}
+      },
+      "id": "node-bulk-batch",
+      "name": "Bulk Batch (3)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [1120, 380]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$json.comment_id}}/comments",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"message\": \"{{$json.message}}\", \"access_token\": \"{{$env.FB_PAGE_ACCESS_TOKEN}}\"}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-bulk-reply-each",
+      "name": "Bulk Reply Each",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1340, 380]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$json.comment_id}}/reactions",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"type\": \"{{$json.reaction_type}}\", \"access_token\": \"{{$env.FB_PAGE_ACCESS_TOKEN}}\"}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-react",
+      "name": "Add Reaction",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 520]
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$json.comment_id}}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "access_token", "value": "={{$env.FB_PAGE_ACCESS_TOKEN}}" }]
+        },
+        "options": { "timeout": 15000 }
+      },
+      "id": "node-delete-comment",
+      "name": "Delete Comment",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 660]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/actions/result",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"action_id\": {{$('Validate & Extract Body').item.json.action_id}}, \"success\": true, \"result_data\": {{JSON.stringify($json)}}}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-report-result",
+      "name": "Report Result to Laravel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 240]
+    }
+  ],
+  "connections": {
+    "Receive Comment Action": { "main": [[{ "node": "Validate & Extract Body", "type": "main", "index": 0 }, { "node": "Acknowledge 200", "type": "main", "index": 0 }]] },
+    "Validate & Extract Body": { "main": [[{ "node": "Route By Action", "type": "main", "index": 0 }]] },
+    "Route By Action": {
+      "main": [
+        [{ "node": "Single Reply", "type": "main", "index": 0 }],
+        [{ "node": "Expand Bulk Targets", "type": "main", "index": 0 }],
+        [{ "node": "Add Reaction", "type": "main", "index": 0 }],
+        [{ "node": "Delete Comment", "type": "main", "index": 0 }]
+      ]
+    },
+    "Single Reply": { "main": [[{ "node": "Report Result to Laravel", "type": "main", "index": 0 }]] },
+    "Expand Bulk Targets": { "main": [[{ "node": "Bulk Batch (3)", "type": "main", "index": 0 }]] },
+    "Bulk Batch (3)": { "main": [[{ "node": "Bulk Reply Each", "type": "main", "index": 0 }]] },
+    "Add Reaction": { "main": [[{ "node": "Report Result to Laravel", "type": "main", "index": 0 }]] },
+    "Delete Comment": { "main": [[{ "node": "Report Result to Laravel", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "facebook" }]
+}

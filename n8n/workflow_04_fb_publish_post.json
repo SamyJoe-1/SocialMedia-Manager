@@ -1,0 +1,248 @@
+{
+  "name": "04 - FB Publish Post",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "publish-post",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-publish",
+      "name": "Receive Publish Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true,\"message\":\"Post queued for publishing\"}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "node-ack-publish",
+      "name": "Acknowledge 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [460, 560]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: $json.body || $json }];"
+      },
+      "id": "node-extract-body",
+      "name": "Extract Body",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 400]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "rules": [
+            {
+              "value1": "={{$json.post_type}}",
+              "operation": "equal",
+              "value2": "text",
+              "output": 0
+            },
+            {
+              "value1": "={{$json.post_type}}",
+              "operation": "equal",
+              "value2": "photo",
+              "output": 1
+            },
+            {
+              "value1": "={{$json.post_type}}",
+              "operation": "equal",
+              "value2": "video",
+              "output": 2
+            },
+            {
+              "value1": "={{$json.post_type}}",
+              "operation": "equal",
+              "value2": "link",
+              "output": 3
+            },
+            {
+              "value1": "={{$json.post_type}}",
+              "operation": "equal",
+              "value2": "carousel",
+              "output": 4
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-switch-type",
+      "name": "Route By Post Type",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 1,
+      "position": [680, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $json;\nconst body = {\n  message: data.message,\n  access_token: $env.FB_PAGE_ACCESS_TOKEN\n};\n\nif (data.scheduled_time) {\n  body.published = false;\n  body.scheduled_publish_time = Math.floor(new Date(data.scheduled_time).getTime() / 1000);\n} else {\n  body.published = true;\n}\n\nreturn [{ json: { ...data, fb_body: body } }];"
+      },
+      "id": "node-build-text-payload",
+      "name": "Build Text Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$env.FB_PAGE_ID}}/feed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify($json.fb_body)}}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "node-publish-text",
+      "name": "Publish Text Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $json;\nconst urls = data.media_urls || [];\nreturn urls.map((url, i) => ({\n  json: { url, index: i, local_post_id: data.local_post_id, message: data.message }\n}));"
+      },
+      "id": "node-expand-photos",
+      "name": "Expand Photo URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$env.FB_PAGE_ID}}/photos",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "url", "value": "={{$json.url}}" },
+            { "name": "published", "value": "false" },
+            { "name": "access_token", "value": "={{$env.FB_PAGE_ACCESS_TOKEN}}" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "node-upload-photo",
+      "name": "Upload Photo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1120, 360]
+    },
+    {
+      "parameters": {
+        "jsCode": "const allItems = $input.all();\nconst photoIds = allItems.map(item => ({ media_fbid: item.json.id }));\nconst firstItem = allItems[0].json;\n\nreturn [{\n  json: {\n    local_post_id: firstItem.local_post_id,\n    message: firstItem.message,\n    attached_media: photoIds,\n    access_token: $env.FB_PAGE_ACCESS_TOKEN\n  }\n}];"
+      },
+      "id": "node-build-carousel",
+      "name": "Build Carousel Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$env.FB_PAGE_ID}}/feed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{JSON.stringify({message: $json.message, attached_media: $json.attached_media, access_token: $json.access_token})}}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "node-publish-photo",
+      "name": "Publish Photo Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1560, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph-video.facebook.com/{{$env.FB_API_VERSION}}/{{$env.FB_PAGE_ID}}/videos",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "file_url", "value": "={{$json.media_urls[0]}}" },
+            { "name": "description", "value": "={{$json.message}}" },
+            { "name": "access_token", "value": "={{$env.FB_PAGE_ACCESS_TOKEN}}" }
+          ]
+        },
+        "options": { "timeout": 60000 }
+      },
+      "id": "node-publish-video",
+      "name": "Publish Video Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 520]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{$env.FB_API_VERSION}}/{{$env.FB_PAGE_ID}}/feed",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"message\": \"{{$json.message}}\", \"link\": \"{{$json.link_url}}\", \"access_token\": \"{{$env.FB_PAGE_ACCESS_TOKEN}}\"}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "node-publish-link",
+      "name": "Publish Link Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [900, 660]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.LARAVEL_BASE_URL}}/api/n8n/posts/published",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "X-N8N-Token", "value": "={{$env.LARAVEL_N8N_TOKEN}}" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"local_post_id\": {{$('Extract Body').item.json.local_post_id}}, \"fb_post_id\": \"{{$json.id}}\", \"published_at\": \"{{new Date().toISOString()}}\"}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "node-report-published",
+      "name": "Report Published to Laravel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [1780, 400]
+    }
+  ],
+  "connections": {
+    "Receive Publish Request": {
+      "main": [
+        [{ "node": "Extract Body", "type": "main", "index": 0 }, { "node": "Acknowledge 200", "type": "main", "index": 0 }]
+      ]
+    },
+    "Extract Body": { "main": [[{ "node": "Route By Post Type", "type": "main", "index": 0 }]] },
+    "Route By Post Type": {
+      "main": [
+        [{ "node": "Build Text Payload", "type": "main", "index": 0 }],
+        [{ "node": "Expand Photo URLs", "type": "main", "index": 0 }],
+        [{ "node": "Publish Video Post", "type": "main", "index": 0 }],
+        [{ "node": "Publish Link Post", "type": "main", "index": 0 }],
+        [{ "node": "Expand Photo URLs", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Text Payload": { "main": [[{ "node": "Publish Text Post", "type": "main", "index": 0 }]] },
+    "Publish Text Post": { "main": [[{ "node": "Report Published to Laravel", "type": "main", "index": 0 }]] },
+    "Expand Photo URLs": { "main": [[{ "node": "Upload Photo", "type": "main", "index": 0 }]] },
+    "Upload Photo": { "main": [[{ "node": "Build Carousel Payload", "type": "main", "index": 0 }]] },
+    "Build Carousel Payload": { "main": [[{ "node": "Publish Photo Post", "type": "main", "index": 0 }]] },
+    "Publish Photo Post": { "main": [[{ "node": "Report Published to Laravel", "type": "main", "index": 0 }]] },
+    "Publish Video Post": { "main": [[{ "node": "Report Published to Laravel", "type": "main", "index": 0 }]] },
+    "Publish Link Post": { "main": [[{ "node": "Report Published to Laravel", "type": "main", "index": 0 }]] }
+  },
+  "active": true,
+  "settings": { "executionOrder": "v1" },
+  "tags": [{ "name": "facebook" }]
+}
